@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Midnight Pool</title>
+<link href="https://fonts.googleapis.com/css2?family=Monoton&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#120c0b}canvas{display:block}
+#power{position:fixed;right:16px;top:20%;width:18px;height:40%;border:2px solid #e8b65a;border-radius:10px;background:#4a2a1c;overflow:hidden}
+#fill{position:absolute;bottom:0;width:100%;height:0;background:linear-gradient(#ff4f9a,#e8b65a);background-size:100% 40vh;background-position:bottom}
+#spin{position:fixed;right:16px;bottom:16px;width:88px;height:88px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#cfc4ad);box-shadow:0 6px 16px #000,0 0 0 3px #e8b65a;cursor:crosshair;touch-action:none}
+#spin i{position:absolute;left:50%;top:50%;width:16px;height:16px;margin:-8px;border-radius:50%;background:#c8202f;pointer-events:none}#hud{position:fixed;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;align-items:start;gap:8px;font:13px Barlow,sans-serif;color:#f1e7d3;pointer-events:none}
+.p{background:#4a2a1cdd;border:2px solid transparent;border-radius:10px;padding:6px 10px;min-width:92px}
+.p.on{border-color:#ff4f9a;box-shadow:0 0 14px #ff4f9a}
+.p b{display:block;font-size:15px}
+.p i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:2px}
+#msg{text-align:center;font-weight:600;color:#e8b65a;text-shadow:0 2px 4px #000;align-self:center}
+#end{position:fixed;inset:0;display:none;place-content:center;justify-items:center;gap:20px;background:#120c0bcc;font:2rem Monoton,cursive;color:#ff4f9a;text-align:center;text-shadow:0 0 14px #ff4f9a}
+#end button{font:600 18px Barlow,sans-serif;padding:10px 24px;border:0;border-radius:8px;background:#e8b65a;color:#120c0b;cursor:pointer;transition:.2s}
+#end button:hover{transform:translateY(-3px);box-shadow:0 0 18px #e8b65a}
+#bar{position:fixed;left:12px;bottom:12px;display:flex;gap:8px}
+#bar button,#start button{font:600 15px Barlow,sans-serif;padding:9px 16px;border:2px solid #e8b65a;border-radius:8px;background:#4a2a1c;color:#f1e7d3;cursor:pointer;transition:.2s}
+#bar button:hover,#start button:hover{transform:translateY(-3px);box-shadow:0 0 16px #ff4f9a}
+#start{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;background:#120c0bbb;text-align:center;color:#ff4f9a;font:2rem Monoton,cursive;text-shadow:0 0 14px #ff4f9a}
+#end div{animation:hum 1.6s ease-in-out infinite alternate}
+@keyframes hum{to{text-shadow:0 0 36px #ff4f9a,0 0 70px #ff4f9a;transform:scale(1.06)}}
+</style>
+</head>
+<body>
+<div id="bar"><button id="viewBtn">Top view</button><button id="muteBtn">Sound on</button></div>
+<div id="hud"><div class="p"></div><div id="msg">You break</div><div class="p"></div></div>
+<div id="start">Midnight Pool<div><button data-e=".07">Easy</button> <button data-e=".022">Normal</button> <button data-e=".004">Hard</button></div></div>
+<div id="end"><div></div><button onclick="location.reload()">Play again</button></div>
+<div id="power" title="Power"><div id="fill"></div></div>
+<div id="spin" title="Spin"><i></i></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x120c0b);
+const camera = new THREE.PerspectiveCamera(45, 1, .1, 300);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const mat = (color, roughness=.7, metalness=0) => new THREE.MeshStandardMaterial({color, roughness, metalness});
+const cloth = mat(0x0f6b4a, .95), cushion = mat(0x0c5a3e, .9), wood = mat(0x4a2a1c, .35),
+      brass = mat(0xe8b65a, .3, .7), black = new THREE.MeshBasicMaterial({color:0x030202});
+
+function add(geo, material, x=0, y=0, z=0){
+  const m = new THREE.Mesh(geo, material);
+  m.position.set(x, y, z);
+  m.castShadow = m.receiveShadow = true;
+  scene.add(m);
+  return m;
+}
+const box = (w,h,d,material,x,y,z) => add(new THREE.BoxGeometry(w,h,d), material, x, y, z);
+
+function slab(shape, depth, top, material){
+  const g = new THREE.ExtrudeGeometry(shape, {depth, bevelEnabled:false, curveSegments:24});
+  g.rotateX(Math.PI/2);
+  add(g, material, 0, top, 0);
+}
+
+// Table bed: playing area is 20 x 10
+box(20.8, .8, 10.8, cloth, 0, -.4, 0);
+
+// Cushions
+const poly = pts => new THREE.Shape(pts.map(p => new THREE.Vector2(p[0], p[1])));
+for (const s of [1,-1]){
+  for (const d of [1,-1])
+    slab(poly([[d*.65,s*5],[d*9.35,s*5],[d*9.6,s*5.4],[d*.52,s*5.4]]), .38, .38, cushion);
+  slab(poly([[s*10,-4.35],[s*10,4.35],[s*10.4,4.6],[s*10.4,-4.6]]), .38, .38, cushion);
+}
+
+// Wooden rails with pocket cut-outs
+const outer = new THREE.Shape();
+outer.moveTo(-11,-6.6);
+outer.lineTo(11,-6.6); outer.quadraticCurveTo(11.6,-6.6,11.6,-6);
+outer.lineTo(11.6,6);  outer.quadraticCurveTo(11.6,6.6,11,6.6);
+outer.lineTo(-11,6.6); outer.quadraticCurveTo(-11.6,6.6,-11.6,6);
+outer.lineTo(-11.6,-6); outer.quadraticCurveTo(-11.6,-6.6,-11,-6.6);
+
+// [x, z, radius, arc start, arc end] in degrees, going round the table
+const pockets = [
+  [10.2,5.2,.65,162,-72], [10.2,-5.2,.65,72,-162], [0,-5.45,.55,5,-185],
+  [-10.2,-5.2,.65,-18,-252], [-10.2,5.2,.65,-108,-342], [0,5.45,.55,185,-5]
+];
+const hole = new THREE.Path(), rad = Math.PI/180;
+pockets.forEach(([x,z,r,a,b]) => {
+  for (let i=0;i<=24;i++){
+    const t = (a+(b-a)*i/24)*rad, px = x+r*Math.cos(t), pz = z+r*Math.sin(t);
+    hole.curves.length || hole.currentPoint.lengthSq() ? hole.lineTo(px,pz) : hole.moveTo(px,pz);
+  }
+});
+hole.closePath();
+outer.holes.push(hole);
+slab(outer, 1.1, .5, wood);
+
+// Pockets and brass rings
+pockets.forEach(([x,z,r,a,b]) => {
+  const disc = add(new THREE.CircleGeometry(r,32), black, x, .006, z);
+  disc.rotation.x = -Math.PI/2;
+  const ring = add(new THREE.TorusGeometry(r+.04,.08,10,40,(a-b)*rad), brass, x, .52, z);
+  ring.rotation.set(Math.PI/2, 0, b*rad);
+});
+
+// Rail sight diamonds
+for (const s of [1,-1]){
+  for (const x of [-7.5,-5,-2.5,2.5,5,7.5]) box(.12,.02,.12,brass,x,.51,s*6).rotation.y = Math.PI/4;
+  for (const z of [-2.5,0,2.5]) box(.12,.02,.12,brass,s*11,.51,z).rotation.y = Math.PI/4;
+}
+
+// Table body and legs
+box(21.6, 1.2, 11.6, wood, 0, -1.4, 0);
+for (const x of [-9.5,9.5]) for (const z of [-4.5,4.5])
+  add(new THREE.CylinderGeometry(.7,.45,6,20), wood, x, -5, z);
+
+// Room: floor, brick wall, neon sign
+function canvasTex(w, h, draw){
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'));
+  const t = new THREE.CanvasTexture(c);
+  t.anisotropy = 8;
+  return t;
+}
+const bricks = canvasTex(512,512,g => {
+  g.fillStyle = '#2a1a16'; g.fillRect(0,0,512,512);
+  for (let r=0;r<16;r++) for (let c=-1;c<8;c++){
+    g.fillStyle = `hsl(10,48%,${18+Math.random()*12}%)`;
+    g.fillRect(c*64+(r%2)*32+2, r*32+2, 60, 28);
+  }
+});
+bricks.wrapS = bricks.wrapT = THREE.RepeatWrapping;
+bricks.repeat.set(6,2);
+add(new THREE.PlaneGeometry(90,30), new THREE.MeshStandardMaterial({map:bricks, emissive:0x553038, emissiveMap:bricks}), 0, 7, -14);
+const floor = add(new THREE.PlaneGeometry(90,60), mat(0x1c100b,.6), 0, -8, 8);
+floor.material.emissive.set(0x080403);
+floor.rotation.x = -Math.PI/2;
+
+function neonSign(){
+  const t = canvasTex(1024,256,g => {
+    g.font = '100px Monoton, cursive';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = '#ff4f9a'; g.fillStyle = '#ff4f9a';
+    for (const blur of [50,30,15]){ g.shadowBlur = blur; g.fillText('Midnight Pool',512,128); }
+    g.fillStyle = '#ffd6e8'; g.shadowBlur = 6; g.fillText('Midnight Pool',512,128);
+  });
+  add(new THREE.PlaneGeometry(17,4.25), new THREE.MeshBasicMaterial({map:t, transparent:true}), 0, 2.8, -13.8)
+    .castShadow = false;
+  snapshot();
+}
+document.fonts.load('100px Monoton').then(neonSign, neonSign);
+
+// Three lamps
+const lampParts = [];
+const shade = mat(0x1d4434,.4,.5);
+shade.side = THREE.DoubleSide;
+for (const x of [-6,0,6]){
+  lampParts.push(add(new THREE.ConeGeometry(1.2,.9,32,1,true), shade, x, 6.6, 0));
+  lampParts.push(add(new THREE.SphereGeometry(.3,16,12), new THREE.MeshBasicMaterial({color:0xffe2a8}), x, 6.25, 0));
+  lampParts.push(add(new THREE.CylinderGeometry(.03,.03,12), brass, x, 13, 0));
+  lampParts.forEach(m => m.castShadow = false);
+  const l = new THREE.SpotLight(0xffdfae, 1.15, 30, .95, .7);
+  l.position.set(x,6.2,0);
+  l.target.position.set(x,0,0);
+  l.castShadow = true;
+  l.shadow.mapSize.set(1024,1024);
+  l.shadow.bias = -.0005;
+  scene.add(l, l.target);
+}
+
+// Balls
+const R = .28, balls = [];
+const room = new THREE.WebGLCubeRenderTarget(256, {generateMipmaps:true, minFilter:THREE.LinearMipmapLinearFilter});
+const cubeCam = new THREE.CubeCamera(.1, 100, room);
+cubeCam.position.set(0, 1.5, 0);
+function snapshot(){
+  const hide = [...balls.map(b => b.m), stick, ghost, mainLine, objLine, cueLine];
+  const was = hide.map(o => o.visible);
+  hide.forEach(o => o.visible = false);
+  lampParts.forEach(o => o.visible = true);
+  cubeCam.update(renderer, scene);
+  hide.forEach((o,i) => o.visible = was[i]);
+  resize();
+}
+const colors = ['#f2b705','#1746a2','#c8202f','#5b2a86','#e8650f','#127a43','#7a1f2b','#111111'];
+const ballGeo = new THREE.SphereGeometry(R,40,28);
+function ball(n, x, z){
+  const tex = canvasTex(512,256,g => {
+    const color = n ? colors[n===8 ? 7 : (n-1)%8] : '#f6f0e2';
+    g.fillStyle = n>8 ? '#f6f0e2' : color; g.fillRect(0,0,512,256);
+    if (n>8){ g.fillStyle = color; g.fillRect(0,62,512,132); }
+    if (n) for (const cx of [128,384]){
+      g.fillStyle = '#f6f0e2'; g.beginPath(); g.arc(cx,128,46,0,7); g.fill();
+      g.fillStyle = '#111'; g.font = 'bold 56px Arial';
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n,cx,132);
+    }
+  });
+  const m = add(ballGeo, new THREE.MeshPhongMaterial({map:tex, shininess:90, specular:0x555555, envMap:room.texture, combine:THREE.AddOperation, reflectivity:.22}), x, R, z);
+  m.rotation.x = -.9;
+  balls.push({m, n, x, z, vx:0, vz:0, wx:0, wz:0, out:false});
+  return m;
+}
+const rows = [[1],[9,2],[10,8,3],[11,7,14,4],[5,13,15,6,12]];
+rows.forEach((row,i) => row.forEach((n,j) =>
+  ball(n, 5 + i*R*1.75, (j - i/2)*R*2.02)));
+ball(0, -5, 0);
+
+// Camera fits any screen
+var topView;
+function resize(){
+  const a = innerWidth/innerHeight, s = Math.max(1, 1.55/a);
+  camera.aspect = a;
+  if (topView){
+    camera.position.set(0, Math.max(20, 29.5/a), .01);
+    camera.lookAt(0,0,0);
+  } else {
+    camera.position.set(0, 14*s, -1 + 17*s);
+    camera.lookAt(0,0,-1);
+  }
+  lampParts.forEach(m => m.visible = !topView);
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+}
+addEventListener('resize', resize);
+resize();
+// ---------- Aim, shoot, spin ----------
+const cue = balls.find(b => b.n === 0);
+const aim = {x:1, z:0}, spin = {x:0, y:0}, hit = {x:0, y:0};
+let charging = false, clock = 0, power = 0, moving = false;
+
+const stick = new THREE.Group(), stickIn = new THREE.Group();
+function part(r1, r2, len, end, material){
+  const g = new THREE.CylinderGeometry(r1, r2, len, 16);
+  g.rotateZ(-Math.PI/2);
+  const m = new THREE.Mesh(g, material);
+  m.position.x = end - len/2;
+  m.castShadow = true;
+  stickIn.add(m);
+}
+part(.05,.05,.12,0,mat(0x3a78a8));
+part(.055,.09,5.4,-.12,mat(0xd9b077,.35));
+part(.09,.13,3.4,-5.52,mat(0x2a1009,.25));
+stickIn.rotation.z = -.08;
+stick.add(stickIn); scene.add(stick);
+
+const lineMat = new THREE.MeshBasicMaterial({color:0xf1e7d3, transparent:true, opacity:.8});
+const pinkMat = new THREE.MeshBasicMaterial({color:0xff4f9a});
+function makeLine(material){
+  const m = new THREE.Mesh(new THREE.BoxGeometry(1,.01,.04), material);
+  scene.add(m); return m;
+}
+const mainLine = makeLine(lineMat), objLine = makeLine(pinkMat), cueLine = makeLine(lineMat);
+const ghost = new THREE.Mesh(new THREE.RingGeometry(R-.04,R,40), lineMat);
+ghost.rotation.x = -Math.PI/2; scene.add(ghost);
+function setLine(l, x1, z1, x2, z2){
+  const len = Math.hypot(x2-x1, z2-z1);
+  l.visible = len > .02;
+  l.position.set((x1+x2)/2, R, (z1+z2)/2);
+  l.scale.x = len || .001;
+  l.rotation.y = Math.atan2(z1-z2, x2-x1);
+}
+
+function guide(){
+  const {x, z} = cue, dx = aim.x, dz = aim.z;
+  let t = 40, target = null, wall = '';
+  if (dx){ t = ((dx>0?1:-1)*(10-R)-x)/dx; wall = 'x'; }
+  if (dz){ const tz = ((dz>0?1:-1)*(5-R)-z)/dz; if (tz<t){ t = tz; wall = 'z'; } }
+  for (const b of balls){
+    if (b === cue || b.out) continue;
+    const px = b.x-x, pz = b.z-z, along = px*dx+pz*dz, off = px*px+pz*pz-along*along;
+    if (along > 0 && off < 4*R*R){
+      const tb = along - Math.sqrt(4*R*R-off);
+      if (tb < t){ t = tb; target = b; }
+    }
+  }
+  const gx = x+dx*t, gz = z+dz*t;
+  setLine(mainLine, x, z, gx, gz);
+  ghost.position.set(gx, R, gz);
+  if (target){
+    const nx = (target.x-gx)/(2*R), nz = (target.z-gz)/(2*R), c = dx*nx+dz*nz;
+    setLine(objLine, target.x, target.z, target.x+nx*c*2.4, target.z+nz*c*2.4);
+    setLine(cueLine, gx, gz, gx+(dx-nx*c+dx*spin.y*.45)*2.4, gz+(dz-nz*c+dz*spin.y*.45)*2.4);
+  } else {
+    objLine.visible = false;
+    setLine(cueLine, gx, gz, gx+(wall==='x'?-dx:dx)*1.5, gz+(wall==='z'?-dz:dz)*1.5);
+  }
+}
+
+function shoot(){
+  if (dragging){ dragging = inHand = false; msg.textContent = 'Your turn'; return; }
+  if (!charging) return;
+  charging = false;
+  fire(4 + power*30);
+}
+function fire(v){
+  cpuShot = null; snd('cue', v);
+  firstHit = null; potted = [];
+  onEight = !!groups[turn] && !left(groups[turn]).length;
+  cue.vx = aim.x*v; cue.vz = aim.z*v;
+  cue.wx = cue.vx*spin.y*1.25; cue.wz = cue.vz*spin.y*1.25;
+  hit.x = spin.x; hit.y = spin.y;
+  moving = true;
+  power = 0; setSpin(0,0);
+}
+function charge(){ if (!moving && !inHand && !over && turn === 0){ charging = true; clock = 0; } }
+
+const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0,1,0), -R), pt = new THREE.Vector3();
+function point(e){
+  if (moving || over || turn) return;
+  if (inHand){ place(e); return; }
+  ray.setFromCamera({x:e.clientX/innerWidth*2-1, y:1-e.clientY/innerHeight*2}, camera);
+  if (!ray.ray.intersectPlane(plane, pt)) return;
+  const dx = pt.x-cue.x, dz = pt.z-cue.z, d = Math.hypot(dx,dz);
+  if (d > .05){ aim.x = dx/d; aim.z = dz/d; }
+}
+const view = renderer.domElement;
+view.style.touchAction = 'none';
+view.addEventListener('pointermove', point);
+view.addEventListener('pointerdown', e => { if (e.button !== 0 || moving || over || turn) return;
+  point(e);
+  if (inHand) dragging = true; else charge(); });
+addEventListener('pointerup', shoot);
+addEventListener('pointercancel', () => { charging = dragging = false; power = 0; });
+addEventListener('keydown', e => { if (e.code === 'Space'){ e.preventDefault(); if (!e.repeat) charge(); } });
+addEventListener('keyup', e => { if (e.code === 'Space') shoot(); });
+
+// Spin picker
+const picker = document.getElementById('spin'), dot = picker.firstElementChild;
+function setSpin(x, y){
+  const d = Math.max(1, Math.hypot(x,y));
+  spin.x = x/d; spin.y = y/d;
+  dot.style.left = 50 + spin.x*36 + '%';
+  dot.style.top = 50 - spin.y*36 + '%';
+}
+function pick(e){
+  if (moving || turn) return;
+  const r = picker.getBoundingClientRect();
+  let x = (e.clientX-r.left)/r.width*2-1, y = 1-(e.clientY-r.top)/r.height*2;
+  if (Math.hypot(x,y) < .18) x = y = 0;
+  setSpin(x, y);
+}
+picker.addEventListener('pointerdown', e => { picker.setPointerCapture(e.pointerId); pick(e); });
+picker.addEventListener('pointermove', e => { if (e.buttons) pick(e); });
+
+// ---------- Rules ----------
+let turn = 0, groups = [null,null], inHand = false, dragging = false, over = true, error = .022, cpuShot = null;
+let firstHit = null, potted = [];
+const group = n => n < 8 ? 'solids' : n > 8 ? 'stripes' : 'eight';
+const left = g => balls.filter(b => b.n && !b.out && group(b.n) === g);
+const msg = document.getElementById('msg');
+let onEight = false;
+
+function hud(){
+  document.querySelectorAll('.p').forEach((el,i) => {
+    const g = groups[i];
+    const rest = g ? left(g) : [];
+    const chips = rest.map(b => `<i style="background:${colors[(b.n-1)%8]}"></i>`).join('');
+    el.className = 'p' + (i === turn && !over ? ' on' : '');
+    el.innerHTML = `<b>${i ? 'Computer' : 'You'}</b>${g || 'open table'}<br>${g ? chips || '8 ball' : '&nbsp;'}`;
+  });
+}
+
+function judge(){
+  const me = turn, other = 1-turn;
+  let foul = '';
+  if (cue.out) foul = 'White ball potted';
+  else if (firstHit === null) foul = 'No ball hit';
+  else if (onEight ? firstHit !== 8 : groups[me] ? group(firstHit) !== groups[me] : firstHit === 8)
+    foul = 'Wrong ball hit first';
+
+  if (potted.includes(8)){
+    const winner = onEight && !foul ? me : other;
+    over = true;
+    const end = document.getElementById('end');
+    end.firstElementChild.textContent = winner ? 'Computer wins' : 'You win';
+    snd(winner ? 'lose' : 'win');
+    end.style.display = 'grid';
+    hud();
+    return;
+  }
+
+  const first = potted.find(n => n);
+  if (!foul && !groups[me] && first){
+    groups[me] = group(first);
+    groups[other] = groups[me] === 'solids' ? 'stripes' : 'solids';
+  }
+  const again = !foul && potted.some(n => n && group(n) === groups[me]);
+  if (!again) turn = other;
+  if (cue.out) respot();
+  inHand = !!foul;
+  const who = turn ? 'Computer' : 'You';
+  msg.textContent = foul ? `Foul: ${foul}. ${who} ${turn ? 'places' : 'place'} the white ball`
+    : again ? `${who} ${turn ? 'shoots' : 'shoot'} again` : turn ? "Computer's turn" : 'Your turn';
+  hud();
+  if (turn === 1) setTimeout(cpuPlay, 900);
+}
+
+// ---------- Computer player ----------
+const free = (x,z) => Math.abs(x) <= 10-R && Math.abs(z) <= 5-R &&
+  !balls.some(b => b !== cue && !b.out && Math.hypot(b.x-x, b.z-z) < 2*R) &&
+  !pockets.some(([px,pz,r]) => Math.hypot(x-px, z-pz) < r+R);
+const aimPoints = [[9.85,4.85],[9.85,-4.85],[0,5.2],[0,-5.2],[-9.85,4.85],[-9.85,-4.85]];
+function clearPath(x1,z1,x2,z2,skip){
+  const dx = x2-x1, dz = z2-z1, len = dx*dx+dz*dz || 1;
+  return balls.every(b => {
+    if (b.out || b === cue || b === skip) return true;
+    const t = THREE.MathUtils.clamp(((b.x-x1)*dx+(b.z-z1)*dz)/len, 0, 1);
+    return Math.hypot(b.x-x1-dx*t, b.z-z1-dz*t) > 2*R*.98;
+  });
+}
+function targets(){
+  const g = groups[turn];
+  if (g) return left(g).length ? left(g) : balls.filter(b => b.n === 8);
+  return balls.filter(b => b.n && b.n !== 8 && !b.out);
+}
+function bestShot(cx, cz){
+  let best = null;
+  for (const b of targets()) for (const [px,pz] of aimPoints){
+    const d2 = Math.hypot(px-b.x, pz-b.z), tx = (px-b.x)/d2, tz = (pz-b.z)/d2;
+    if (!px && Math.abs(tz) < .55) continue;
+    const gx = b.x-tx*2*R, gz = b.z-tz*2*R, d1 = Math.hypot(gx-cx, gz-cz);
+    if (!d1) continue;
+    const ax = (gx-cx)/d1, az = (gz-cz)/d1, cut = ax*tx+az*tz;
+    if (cut < .3 || !clearPath(cx,cz,gx,gz,b) || !clearPath(b.x,b.z,px,pz,b)) continue;
+    const score = cut*cut/(4+d1+d2*1.5);
+    if (!best || score > best.score)
+      best = {ax, az, score, v: THREE.MathUtils.clamp((7+d2*.7)/cut + d1*.7, 8, 30)};
+  }
+  return best;
+}
+function cpuPlay(){
+  if (over) return;
+  if (inHand){
+    let top = null;
+    for (const b of targets()) for (const [px,pz] of aimPoints){
+      const d = Math.hypot(px-b.x, pz-b.z), x = b.x-(px-b.x)/d*3, z = b.z-(pz-b.z)/d*3;
+      const shot = free(x,z) && bestShot(x,z);
+      if (shot && (!top || shot.score > top.score)) top = {x, z, score:shot.score};
+    }
+    if (top){ cue.x = top.x; cue.z = top.z; }
+    inHand = false;
+  }
+  let shot = bestShot(cue.x, cue.z);
+  if (!shot){ // no pot available: hit the nearest legal ball, preferring a clear one
+    const near = b => Math.hypot(b.x-cue.x, b.z-cue.z) + (clearPath(cue.x,cue.z,b.x,b.z,b) ? 0 : 100);
+    const b = targets().sort((p,q) => near(p)-near(q))[0];
+    const d = Math.hypot(b.x-cue.x, b.z-cue.z);
+    shot = {ax:(b.x-cue.x)/d, az:(b.z-cue.z)/d, v:16};
+  }
+  const angle = Math.atan2(shot.az, shot.ax) + (Math.random()+Math.random()-1)*error;
+  aim.x = Math.cos(angle); aim.z = Math.sin(angle);
+  cpuShot = {v:shot.v, t:0};
+}
+
+// Ball in hand
+function place(e){
+  ray.setFromCamera({x:e.clientX/innerWidth*2-1, y:1-e.clientY/innerHeight*2}, camera);
+  if (!ray.ray.intersectPlane(plane, pt)) return;
+  const x = THREE.MathUtils.clamp(pt.x, -10+R, 10-R), z = THREE.MathUtils.clamp(pt.z, -5+R, 5-R);
+  if (free(x,z)){ cue.x = x; cue.z = z; }
+}
+
+// Physics
+const axis = new THREE.Vector3();
+function sink(b){
+  potted.push(b.n);
+  snd('pocket');
+  b.vx = b.vz = b.wx = b.wz = 0; b.out = true; b.m.visible = false;
+}
+// Table feel (units per second squared)
+const SLIDE = 15, ROLL = 1.2, BOUNCE = .78, TIP = .06;
+const jaws = [];
+for (const sx of [1,-1]) for (const sz of [1,-1])
+  jaws.push([sx*.65, sz*5], [sx*9.35, sz*5], [sx*10, sz*4.35]);
+
+function friction(b, dt){
+  const ux = b.vx-b.wx, uz = b.vz-b.wz, slip = Math.hypot(ux,uz);
+  if (slip > 3.5*SLIDE*dt){ // sliding: speed and roll pull together
+    const fx = ux/slip*SLIDE*dt, fz = uz/slip*SLIDE*dt;
+    b.vx -= fx; b.vz -= fz;
+    b.wx += 2.5*fx; b.wz += 2.5*fz;
+  } else {                  // rolling: they match, weak friction only
+    const vx = b.vx-ux*2/7, vz = b.vz-uz*2/7, v = Math.hypot(vx,vz);
+    const k = v > .06 ? Math.max(0, v-ROLL*dt)/v : 0;
+    b.vx = b.wx = vx*k; b.vz = b.wz = vz*k;
+  }
+}
+
+// Reflect off a surface whose normal (nx, nz) points back into the table
+function bounce(b, nx, nz){
+  const vn = b.vx*nx + b.vz*nz;
+  if (vn >= 0) return false;
+  if (vn < -1) snd('rail', -vn);
+  const rx = -b.vz, rz = b.vx; // right of travel
+  const wn = b.wx*nx + b.wz*nz;
+  b.vx = (b.vx-2*vn*nx)*BOUNCE; b.vz = (b.vz-2*vn*nz)*BOUNCE;
+  b.wx = (b.wx-2*wn*nx)*BOUNCE; b.wz = (b.wz-2*wn*nz)*BOUNCE;
+  if (b === cue && hit.x){
+    b.vx += rx*hit.x*.3; b.vz += rz*hit.x*.3; hit.x *= .5;
+  }
+  return true;
+}
+
+function step(dt){
+  for (const b of balls){
+    if (b.out || !(b.vx || b.vz || b.wx || b.wz)) continue;
+    b.x += b.vx*dt; b.z += b.vz*dt;
+    const w = Math.hypot(b.wx, b.wz);
+    if (w) b.m.rotateOnWorldAxis(axis.set(b.wz/w, 0, -b.wx/w), w*dt/R);
+    friction(b, dt);
+    if (pockets.some(([x,z,r]) => Math.hypot(b.x-x, b.z-z) < r+.05) || Math.abs(b.x) > 10 || Math.abs(b.z) > 5){ sink(b); continue; }
+    if (Math.abs(b.z) > 5-R && Math.abs(b.x) >= .65 && Math.abs(b.x) <= 9.35){
+      const side = Math.sign(b.z);
+      if (bounce(b, 0, -side)) b.z = side*(5-R);
+    }
+    if (Math.abs(b.x) > 10-R && Math.abs(b.z) <= 4.35){
+      const side = Math.sign(b.x);
+      if (bounce(b, -side, 0)) b.x = side*(10-R);
+    }
+    for (const [jx,jz] of jaws){ // pocket corner points
+      const dx = b.x-jx, dz = b.z-jz, d = Math.hypot(dx,dz);
+      if (d && d < R+TIP && bounce(b, dx/d, dz/d)){
+        b.x = jx + dx/d*(R+TIP); b.z = jz + dz/d*(R+TIP);
+      }
+    }
+  }
+  for (let i=0;i<balls.length;i++) for (let j=i+1;j<balls.length;j++){
+    const a = balls[i], b = balls[j];
+    if (a.out || b.out) continue;
+    const dx = b.x-a.x, dz = b.z-a.z, d = Math.hypot(dx,dz);
+    if (!d || d >= 2*R) continue;
+    const nx = dx/d, nz = dz/d, push = (2*R-d)/2;
+    a.x -= nx*push; a.z -= nz*push; b.x += nx*push; b.z += nz*push;
+    const rel = (a.vx-b.vx)*nx + (a.vz-b.vz)*nz;
+    if (rel <= 0) continue;
+    if (firstHit === null && (a === cue || b === cue)) firstHit = a === cue ? b.n : a.n;
+    if (rel > .5) snd('click', rel);
+    const p = rel*.98;
+    a.vx -= p*nx; a.vz -= p*nz; b.vx += p*nx; b.vz += p*nz;
+  }
+}
+
+function respot(){
+  let x = -5;
+  while (balls.some(b => b !== cue && !b.out && Math.hypot(b.x-x, b.z) < 2*R)) x -= .6;
+  Object.assign(cue, {x, z:0, vx:0, vz:0, wx:0, wz:0, out:false});
+  cue.m.visible = true;
+}
+
+let audio = null, muted = false;
+function tone(f, dur, vol, type='sine', delay=0){
+  const t = audio.currentTime+delay, o = audio.createOscillator(), g = audio.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t+dur);
+  o.connect(g).connect(audio.destination); o.start(t); o.stop(t+dur);
+}
+function snd(kind, v=10){
+  if (!audio || muted) return;
+  const a = Math.min(1, v/25);
+  if (kind === 'click') tone(1900, .05, .25*a+.02, 'triangle');
+  if (kind === 'rail') tone(170, .1, .3*a+.02);
+  if (kind === 'cue') tone(700, .07, .3*a+.1, 'triangle');
+  if (kind === 'pocket'){ tone(120, .25, .4); tone(75, .3, .3, 'sine', .08); }
+  if (kind === 'win') [523,659,784,1047].forEach((f,i) => tone(f, .5, .2, 'triangle', i*.14));
+  if (kind === 'lose') [392,330,262].forEach((f,i) => tone(f, .5, .2, 'triangle', i*.2));
+}
+document.getElementById('viewBtn').onclick = e => {
+  topView = !topView;
+  e.target.textContent = topView ? 'Player view' : 'Top view';
+  e.target.blur(); resize();
+};
+document.getElementById('muteBtn').onclick = e => {
+  muted = !muted;
+  e.target.textContent = muted ? 'Sound off' : 'Sound on';
+  e.target.blur();
+};
+document.querySelectorAll('#start button').forEach(btn => btn.onclick = () => {
+  error = +btn.dataset.e; over = false;
+  audio = new (window.AudioContext || window.webkitAudioContext)();
+  document.getElementById('start').style.display = 'none';
+  hud();
+});
+
+const fill = document.getElementById('fill');
+let last = performance.now();
+hud();
+renderer.setAnimationLoop(now => {
+  const dt = Math.min(.033, Math.max(0, (now-last)/1000)); last = now;
+  if (moving){
+    for (let i=0;i<10;i++) step(dt/10);
+    if (balls.every(b => !b.vx && !b.vz && !b.wx && !b.wz)){ moving = false; judge(); }
+  }
+  for (const b of balls) b.m.position.set(b.x, R, b.z);
+  if (charging){ clock += dt; power = 1 - Math.abs(clock % 2 - 1); }
+  if (cpuShot){
+    cpuShot.t += dt;
+    power = Math.min(1, cpuShot.t)*(cpuShot.v-4)/30;
+    if (cpuShot.t > 1.3){ const v = cpuShot.v; power = 0; fire(v); }
+  }
+  fill.style.height = power*100 + '%';
+  const busy = moving || inHand || over;
+  stick.visible = ghost.visible = !busy;
+  if (busy) mainLine.visible = objLine.visible = cueLine.visible = false;
+  else {
+    guide();
+    const back = R + .1 + power*2;
+    stick.position.set(cue.x-aim.x*back, R, cue.z-aim.z*back);
+    stick.rotation.y = Math.atan2(-aim.z, aim.x);
+  }
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
